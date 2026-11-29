@@ -43,9 +43,12 @@ func (sc *SitemapChecker) urlExists(URL string) bool {
 // Parse the sitemaps using a callback function on each entry
 // For each URL provided check if it's an index sitemap
 func (sc *SitemapChecker) ParseSitemaps(URLs []string, callback func(u string)) {
+	if sc.limit <= 0 {
+		return
+	}
 	c := 0
 	wg := new(sync.WaitGroup)
-	lock := sync.RWMutex{}
+	lock := sync.Mutex{}
 
 	for _, l := range URLs {
 		sitemaps := sc.checkIndex(l)
@@ -67,16 +70,21 @@ func (sc *SitemapChecker) ParseSitemaps(URLs []string, callback func(u string)) 
 				defer resp.Response.Body.Close()
 
 				sitemap.Parse(resp.Response.Body, func(e sitemap.Entry) error {
-					callback(e.GetLocation())
-
+					// Reserve a slot before invoking the callback. Multiple sitemap
+					// parsers share this budget, including when they run concurrently.
 					lock.Lock()
-					defer lock.Unlock()
-
-					c++
 					if c >= sc.limit {
+						lock.Unlock()
 						return errors.New("URL limit hit")
 					}
+					c++
+					atLimit := c >= sc.limit
+					lock.Unlock()
 
+					callback(e.GetLocation())
+					if atLimit {
+						return errors.New("URL limit hit")
+					}
 					return nil
 				})
 			}(s)
