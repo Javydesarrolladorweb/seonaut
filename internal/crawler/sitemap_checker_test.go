@@ -165,3 +165,20 @@ func TestParseSitemapsRespectsLimit(t *testing.T) {
 		t.Errorf("expected at most 1 url with a limit of 1, got %d: %v", len(urls), urls)
 	}
 }
+
+
+// All child sitemaps share one URL budget, even when parsed concurrently.
+func TestParseSitemapsRespectsGlobalLimit(t *testing.T) {
+	server := newSitemapIndexServer(t, "https://example.com/good1.xml", "https://example.com/good2.xml", "https://example.com/good3.xml")
+	for _, limit := range []int{0, 1, 3, 6, 10} {
+		sc := crawler.NewSitemapChecker(&sitemapMockClient{}, limit)
+		urls := runParseSitemaps(t, sc, []string{server.URL})
+		want := limit
+		if want > 6 {
+			want = 6
+		}
+		if len(urls) != want {
+			t.Errorf("limit %d: expected %d URLs, got %d", limit, want, len(urls))
+		}
+	}
+}
